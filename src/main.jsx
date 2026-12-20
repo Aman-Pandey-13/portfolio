@@ -1,24 +1,91 @@
-import React, { Suspense } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Canvas } from '@react-three/fiber';
-import { Float, MeshDistortMaterial, OrbitControls, Sphere, Stars } from '@react-three/drei';
-import { motion } from 'framer-motion';
-import { ArrowDown, ArrowUpRight, Github, Linkedin, Mail, Download, Code2, Database, Cloud, Layers3, Menu, X, ExternalLink, Sparkles } from 'lucide-react';
+import { motion, MotionConfig } from 'framer-motion';
+import { ArrowDown, ArrowUpRight, Github, Linkedin, Mail, Download, Code2, Database, Cloud, Layers3, Menu, X, ExternalLink, Sparkles, Atom, Server, Coffee, GitBranch } from 'lucide-react';
 import './style.css';
 
-function OrbScene() {
-  return <Canvas camera={{ position: [0, 0, 5], fov: 45 }} dpr={[1, 1.5]}>
-    <ambientLight intensity={1.4} />
-    <pointLight position={[4, 3, 4]} intensity={30} color="#8b5cf6" />
-    <pointLight position={[-4, -2, 3]} intensity={22} color="#22d3ee" />
-    <Stars radius={80} depth={35} count={1100} factor={3} fade speed={0.35} />
-    <Float speed={1.4} rotationIntensity={0.55} floatIntensity={1.15}>
-      <Sphere args={[1.35, 64, 64]}>
-        <MeshDistortMaterial color="#6d5dfc" roughness={0.16} metalness={0.72} distort={0.34} speed={1.8} emissive="#24145e" emissiveIntensity={0.6} />
-      </Sphere>
-    </Float>
-    <OrbitControls enableZoom={false} enablePan={false} autoRotate autoRotateSpeed={0.5} />
-  </Canvas>;
+// The 3D scene (and Three.js with it) is loaded on demand so the page text and photo render first.
+const HeroScene = React.lazy(() => import('./HeroScene.jsx'));
+
+// If WebGL fails for any reason the hero still looks good (CSS glow + particles + photo).
+class SceneBoundary extends React.Component {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(err) { console.warn('3D hero scene unavailable, using static visual.', err); }
+  render() { return this.state.failed ? null : this.props.children; }
+}
+
+const techChips = [
+  { icon: Atom, label: 'React', cls: 'chip-1' },
+  { icon: Server, label: 'Node.js', cls: 'chip-2' },
+  { icon: Database, label: 'MongoDB', cls: 'chip-3' },
+  { icon: Coffee, label: 'Java', cls: 'chip-4' },
+  { icon: GitBranch, label: 'Git', cls: 'chip-5' }
+];
+
+// Fixed, evenly-scattered positions (no Math.random → identical render every time).
+const particleSeeds = Array.from({ length: 12 }, (_, i) => ({ x: (i * 37 + 11) % 96, y: (i * 53 + 7) % 92, s: 2 + (i % 3), d: 6 + ((i * 7) % 6) }));
+
+function HeroVisual() {
+  const wrap = useRef(null);
+  const [visible, setVisible] = useState(true);
+  const [reduced, setReduced] = useState(false);
+  const [compact, setCompact] = useState(false);
+  const [webgl, setWebgl] = useState(false);
+
+  useEffect(() => {
+    const mqMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const mqSmall = window.matchMedia('(max-width: 850px)');
+    const sync = () => { setReduced(mqMotion.matches); setCompact(mqSmall.matches); };
+    sync();
+    mqMotion.addEventListener('change', sync);
+    mqSmall.addEventListener('change', sync);
+
+    try {
+      const probe = document.createElement('canvas');
+      const gl = probe.getContext('webgl2') || probe.getContext('webgl');
+      setWebgl(!!gl);
+      gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    } catch { setWebgl(false); }
+
+    // Pause rendering when the hero is scrolled out of view.
+    const io = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting));
+    if (wrap.current) io.observe(wrap.current);
+
+    return () => {
+      mqMotion.removeEventListener('change', sync);
+      mqSmall.removeEventListener('change', sync);
+      io.disconnect();
+    };
+  }, []);
+
+  return <div className="hero-visual" ref={wrap}>
+    <div className="hero-glow" aria-hidden="true" />
+    <div className="hero-scene" aria-hidden="true">
+      {webgl && <SceneBoundary><Suspense fallback={null}><HeroScene active={visible} reducedMotion={reduced} compact={compact} /></Suspense></SceneBoundary>}
+    </div>
+    <div className="particles" aria-hidden="true">{particleSeeds.map((p, i) => <i key={i} style={{ '--x': p.x, '--y': p.y, '--s': p.s, '--d': p.d }} />)}</div>
+
+    <motion.figure className="portrait" initial={{ opacity: 0, y: 34, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.9, delay: 0.15, ease: [0.22, 1, 0.36, 1] }}>
+      <div className="portrait-float">
+        <div className="portrait-frame">
+          <div className="portrait-inner">
+            <img
+              src="/assets/aman-profile-800.webp"
+              srcSet="/assets/aman-profile-480.webp 480w, /assets/aman-profile-800.webp 800w"
+              sizes="(max-width: 600px) 260px, 352px"
+              width="800" height="1000"
+              alt="Aman Pandey, Full-Stack Developer"
+              fetchpriority="high" decoding="async" draggable="false"
+            />
+            <span className="portrait-sheen" />
+          </div>
+        </div>
+      </div>
+    </motion.figure>
+
+    {techChips.map(({ icon: Icon, label, cls }) => <div className={'tech-chip ' + cls} key={label} aria-hidden="true"><Icon size={15} />{label}</div>)}
+  </div>;
 }
 
 const projects = [
@@ -43,10 +110,11 @@ function App(){
         <div className="hero-copy"><motion.div initial={{opacity:0,y:15}} animate={{opacity:1,y:0}} className="eyebrow"><span className="pulse"/> OPEN TO SOFTWARE ENGINEERING OPPORTUNITIES</motion.div>
           <motion.h1 initial={{opacity:0,y:25}} animate={{opacity:1,y:0}} transition={{delay:.12}}>Building digital<br/><em>experiences</em> that<br/>make an impact.</motion.h1>
           <p className="hero-sub">I'm <strong>Aman Pandey</strong>, a Full-Stack Developer focused on creating responsive, useful web applications with modern technologies.</p>
+          <div className="hero-stack"><span>MERN STACK</span><i/><span>JAVA & DSA</span><i/><span>REST APIs</span></div>
           <div className="hero-actions"><a className="button primary" href="#projects">Explore my work <ArrowUpRight size={17}/></a><a className="button ghost" href="#contact">Let's connect <ArrowDown size={16}/></a></div>
           <div className="hero-social"><a href="https://github.com/Aman-Pandey-13" target="_blank" rel="noreferrer"><Github size={17}/> GitHub</a><a href="https://www.linkedin.com/in/aman-pandey-6395b53a6/" target="_blank" rel="noreferrer"><Linkedin size={17}/> LinkedIn</a></div>
         </div>
-        <div className="hero-visual"><div className="orb-wrap"><Suspense fallback={<div className="orb-fallback"/>}><OrbScene/></Suspense></div><div className="profile-card"><img src="/assets/aman-profile.webp" alt="Aman Pandey"/><div><b>Aman Pandey</b><small>Full-Stack Developer</small></div><span className="profile-dot"/></div><div className="float-tag tag-one"><span>✳</span> MERN STACK</div><div className="float-tag tag-two"><span>⌘</span> JAVA & DSA</div></div>
+        <HeroVisual/>
         <div className="hero-index">PORTFOLIO / 2026 <span>01 — 05</span></div>
       </section>
       <section className="section about" id="about"><div className="section-kicker">01 / ABOUT ME</div><div className="about-grid"><h2>Curious mind.<br/><em>Builder's mindset.</em></h2><div className="about-copy"><p className="lead">I enjoy turning ideas into practical digital products — from polished interfaces to the backend systems that power them.</p><p>I'm pursuing a B.E. in Computer Engineering at Watumull Institute of Engineering & Technology. My work spans full-stack web development, authentication, database design and API integration. I also enjoy strengthening my problem-solving foundation through Java and data structures.</p><div className="facts"><div><b>2027</b><span>Graduation</span></div><div><b>7.39</b><span>CGPA / 10</span></div><div><b>Mumbai</b><span>India</span></div></div></div></div></section>
@@ -58,4 +126,4 @@ function App(){
   </div>
 }
 
-createRoot(document.getElementById('root')).render(<React.StrictMode><App/></React.StrictMode>);
+createRoot(document.getElementById('root')).render(<React.StrictMode><MotionConfig reducedMotion="user"><App/></MotionConfig></React.StrictMode>);
